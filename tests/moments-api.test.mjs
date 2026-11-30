@@ -1,3 +1,4 @@
+import {NO_FFMPEG} from './tools.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import path from 'node:path';import fs from 'node:fs';import {randomUUID} from 'node:crypto';
 import {createApp} from '../server/app.mjs';import {JobStore} from '../server/jobs.mjs';import {ROOT} from '../server/config.mjs';import {YouTubeClient} from '../server/youtube.mjs';
 import {validateClipEdits,outputLength} from '../server/clip-edits.mjs';import {streamActivity,bestUnused} from '../server/timeline.mjs';
@@ -62,7 +63,7 @@ test('timeline, hand-picked clips and swaps',async t=>{
  store.update(job.id,{status:'running'});r=await fetch(`${base}/api/jobs/${job.id}/clips`,json('POST',{start:200,end:230}));assert.equal(r.status,409);
 });
 
-test('music library lists, serves and accepts tracks with safe names',async t=>{
+test('music library lists, serves and accepts tracks with safe names',{skip:NO_FFMPEG},async t=>{
  const {store,app}=fixture(t),base=await listen(t,app);
  const rate=8000,pcm=Buffer.alloc(rate*2),wav=Buffer.alloc(44);wav.write('RIFF');wav.writeUInt32LE(36+pcm.length,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(rate,24);wav.writeUInt32LE(rate*2,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(pcm.length,40);
  const send=name=>{const form=new FormData();form.append('music',new Blob([Buffer.concat([wav,pcm])]),name);return fetch(`${base}/api/music`,{method:'POST',body:form});};

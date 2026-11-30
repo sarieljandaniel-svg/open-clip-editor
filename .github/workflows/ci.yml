@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Full run: FFmpeg with libass and the Python workers are installed, so every test runs.
+  linux:
+    name: Linux (full)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: workers/requirements.txt
+      - name: Install FFmpeg (Ubuntu's build includes libass)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Python workers
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -r workers/requirements.txt
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: npm test
+      - run: npm run test:py
+
+  # Windows is the main platform. No FFmpeg or Python here on purpose: this checks the
+  # Windows-only code paths, and that tests needing those tools skip instead of failing.
+  windows:
+    name: Windows (no media tools)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - name: Tests (media tools hidden)
+        shell: pwsh
+        run: |
+          # Runners ship FFmpeg on PATH; hide it so this job really covers a fresh machine.
+          $env:Path = ($env:Path -split ';' | Where-Object { -not (Test-Path (Join-Path $_ 'ffmpeg.exe')) }) -join ';'
+          npm test

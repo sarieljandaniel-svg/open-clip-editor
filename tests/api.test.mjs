@@ -1,3 +1,4 @@
+import {NO_FFMPEG} from './tools.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import path from 'node:path';import fs from 'node:fs';import {randomUUID} from 'node:crypto';
 import {createApp,linkOldPosts} from '../server/app.mjs';import {JobStore} from '../server/jobs.mjs';import {ROOT} from '../server/config.mjs';
 import {YouTubeClient} from '../server/youtube.mjs';
@@ -86,7 +87,7 @@ test('posts added before clip links are re-linked by identical export size, else
   assert.ok(!linked.p3&&!linked.p4,'unmatched and already-linked posts are left alone');
  }finally{fs.rmSync(root,{recursive:true,force:true});}
 });
-test('adding a clip to the calendar twice updates the one draft, and a posted clip is skipped',async t=>{
+test('adding a clip to the calendar twice updates the one draft, and a posted clip is skipped',{skip:NO_FFMPEG},async t=>{
  const {execFileSync}=await import('node:child_process');
  const store=new JobStore(path.join(ROOT,'.cache','api-tests-'+randomUUID()));const queue={isBusy:()=>false,enqueue(){},cancel(){}};
  const app=createApp({store,queue,youtube:new YouTubeClient({folder:path.join(store.root,'youtube-auth')})});const server=await new Promise(r=>{const s=app.listen(0,'127.0.0.1',()=>r(s));});t.after(()=>new Promise(r=>server.close(r)));t.after(()=>fs.rmSync(store.root,{recursive:true,force:true}));const base=`http://127.0.0.1:${server.address().port}`;

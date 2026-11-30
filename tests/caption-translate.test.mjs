@@ -1,3 +1,4 @@
+import {NO_FFMPEG} from './tools.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {randomUUID} from 'node:crypto';import {execFileSync} from 'node:child_process';
 import {captionPhrases,spreadTranslation,translationTokens} from '../web/src/logic.mjs';import {aiTranslateCaptions} from '../server/ui-language.mjs';
 import {makeAss,makeSrt} from '../server/captions.mjs';import {videoPoster} from '../server/thumbnails.mjs';import {CACHE} from '../server/config.mjs';
@@ -58,7 +59,7 @@ test('caption edits can be cleared, and the translate route explains what it nee
  r=await fetch(`${base}/api/jobs/${job.id}/captions/translate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({to:'not a language',lines:['hi']})});assert.equal(r.status,400);
 });
 
-test('post and clip previews: a small frame, made once and remade when the video changes',async t=>{
+test('post and clip previews: a small frame, made once and remade when the video changes',{skip:NO_FFMPEG},async t=>{
  const dir=path.join(CACHE,'posters-'+randomUUID());fs.mkdirSync(dir,{recursive:true});t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const video=path.join(dir,'v.mp4'),poster=path.join(dir,'poster.jpg');
  execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','color=c=red:s=360x640:d=2','-pix_fmt','yuv420p',video]);

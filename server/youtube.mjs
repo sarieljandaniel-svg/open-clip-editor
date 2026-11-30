@@ -12,14 +12,18 @@ export function uploadBody(metadata,settings={},{existing=false,now=Date.now()}=
  const tags=metadata.tags||[];if(!Array.isArray(tags)||tags.some(t=>typeof t!=='string')||tags.join(',').length>440)throw new Error('Tags exceed the local 440-character limit');
  return {snippet:{title,description,tags,categoryId:String(metadata.categoryId||'22')},status};
 }
+/** Caption-track uploads are opt-in: they cost 400 of YouTube's default 10,000 daily quota units. */
+export const captionsEnabled=(env=process.env)=>env.YOUTUBE_CAPTIONS==='1';
+/** Google permissions asked for on Connect. youtube.force-ssl (edit videos) is only needed to add caption tracks. */
+export function youtubeScopes(env=process.env){return ['youtube.upload','youtube.readonly','yt-analytics.readonly',...(captionsEnabled(env)?['youtube.force-ssl']:[])].map(s=>`https://www.googleapis.com/auth/${s}`);}
 export class YouTubeClient{
  constructor({folder=path.join(CACHE,'youtube'),fetchImpl=fetch}={}){this.folder=folder;this.fetch=fetchImpl;this.pending=new Map();this.active=new Set();}
  get credentialsFile(){return path.join(this.folder,'client.json');}get tokenFile(){return path.join(this.folder,'tokens.json');}
  configure(input){atomic(this.credentialsFile,clientFromJson(input));this.disconnect();return this.status();}
- status(){const c=read(this.credentialsFile),t=read(this.tokenFile);return {configured:!!c.client_id,connected:!!t.refresh_token,channelTitle:t.channelTitle||'',channelId:t.channelId||''};}
+ status(){const c=read(this.credentialsFile),t=read(this.tokenFile);return {configured:!!c.client_id,connected:!!t.refresh_token,channelTitle:t.channelTitle||'',channelId:t.channelId||'',analytics:this.hasScope('yt-analytics.readonly'),captions:captionsEnabled()?this.hasScope('youtube.force-ssl'):null};}
  disconnect(){if(fs.existsSync(this.tokenFile))fs.unlinkSync(this.tokenFile);this.pending.clear();}
  authorizeUrl(redirect){if(!/^http:\/\/(localhost|127\.0\.0\.1):\d+\/api\/youtube\/callback$/.test(redirect))throw new Error('OAuth requires the local callback');const c=read(this.credentialsFile);if(!c.client_id)throw new Error('Upload your Google Desktop OAuth client JSON first');const state=crypto.randomBytes(24).toString('hex'),verifier=crypto.randomBytes(48).toString('base64url');this.pending.set(state,{verifier,redirect,expires:Date.now()+600000});for(const [s,p]of this.pending)if(p.expires<Date.now())this.pending.delete(s);
-  const u=new URL('https://accounts.google.com/o/oauth2/v2/auth');u.search=new URLSearchParams({client_id:c.client_id,redirect_uri:redirect,response_type:'code',scope:'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly',access_type:'offline',prompt:'consent',state,code_challenge:crypto.createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256'});return u.href;
+  const u=new URL('https://accounts.google.com/o/oauth2/v2/auth');u.search=new URLSearchParams({client_id:c.client_id,redirect_uri:redirect,response_type:'code',scope:youtubeScopes().join(' '),access_type:'offline',prompt:'consent',state,code_challenge:crypto.createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256'});return u.href;
  }
  async token(fields){const c=read(this.credentialsFile);const response=await this.fetch('https://oauth2.googleapis.com/token',{method:'POST',signal:AbortSignal.timeout(30000),headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({...fields,client_id:c.client_id,client_secret:c.client_secret})});const data=await response.json();if(!response.ok)throw new Error(googleFix(data.error)||`YouTube authorization failed (${data.error||response.status}). Click Disconnect, then Connect YouTube again.`);return data;}
  async callback({state,code,error}){const p=this.pending.get(state);if(!p||p.expires<Date.now())throw new Error('OAuth state is invalid or expired. Connect again.');this.pending.delete(state);if(error||typeof code!=='string')throw new Error(googleFix(error)||'YouTube connection was not authorized. Click Connect YouTube again and allow access.');const token=await this.token({grant_type:'authorization_code',code,redirect_uri:p.redirect,code_verifier:p.verifier});if(!token.refresh_token)throw new Error('Google didn’t give OpenClip lasting access. Click Connect YouTube again and allow access.');
@@ -33,6 +37,43 @@ export class YouTubeClient{
  async videoStats(ids){const list=(ids||[]).filter(id=>/^[A-Za-z0-9_-]{11}$/.test(id)).slice(0,50);if(!list.length)return {};const token=await this.accessToken();const r=await this.fetch(`https://www.googleapis.com/youtube/v3/videos?part=statistics&id=${list.join(',')}&maxResults=50`,{headers:{authorization:`Bearer ${token}`},signal:AbortSignal.timeout(30000)});if(!r.ok)throw new Error(`YouTube statistics lookup failed (${r.status})`);const data=await r.json(),out={};for(const v of data.items||[])out[v.id]={views:Number(v.statistics?.viewCount)||0,likes:Number(v.statistics?.likeCount)||0,comments:Number(v.statistics?.commentCount)||0};return out;}
  // Read-only: YouTube's current "most popular" chart for a category and region, used as title-style context.
  async trending({regionCode='PH',categoryId='24',max=12}={}){const token=await this.accessToken();const url=`https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics&chart=mostPopular&regionCode=${encodeURIComponent(regionCode)}&videoCategoryId=${encodeURIComponent(categoryId)}&maxResults=${Math.min(25,max)}`;const r=await this.fetch(url,{headers:{authorization:`Bearer ${token}`}});if(r.status===404||r.status===400)return [];if(!r.ok)throw new Error(`YouTube trending lookup failed (${r.status})`);const data=await r.json();return (data.items||[]).map(v=>({title:v.snippet?.title||'',tags:(v.snippet?.tags||[]).slice(0,12),channel:v.snippet?.channelTitle||'',views:Number(v.statistics?.viewCount)||0}));}
+ /** Whether the saved sign-in includes a Google permission (scope ends with `name`, e.g. 'yt-analytics.readonly'). */
+ hasScope(name){const scope=read(this.tokenFile).scope;return typeof scope==='string'&&scope.split(/\s+/).some(s=>s.endsWith(`/${name}`));}
+ /**
+  * Read-only, YouTube Analytics API: how long viewers watched each of the channel's own videos.
+  * Returns {[videoId]:{percent,seconds,views}}; `percent` is averageViewPercentage (Shorts that loop can pass 100).
+  * Needs the yt-analytics.readonly permission: channels connected before it was added must reconnect.
+  */
+ async videoRetention(ids,{startDate,endDate}){
+  const list=(ids||[]).filter(id=>/^[A-Za-z0-9_-]{11}$/.test(id)).slice(0,50);if(!list.length)return {};
+  if(!this.hasScope('yt-analytics.readonly'))throw Object.assign(new Error('Reconnect YouTube so OpenClip can read watch time'),{code:'NO_SCOPE'});
+  const day=/^\d{4}-\d{2}-\d{2}$/;if(!day.test(startDate)||!day.test(endDate))throw new Error('Invalid analytics date range');
+  const url=new URL('https://youtubeanalytics.googleapis.com/v2/reports');
+  // A "top videos" report: dimension video needs a sort and maxResults of 200 or less.
+  url.search=new URLSearchParams({ids:'channel==MINE',startDate,endDate,dimensions:'video',metrics:'views,averageViewDuration,averageViewPercentage',filters:`video==${list.join(',')}`,sort:'-views',maxResults:'200'});
+  const token=await this.accessToken();const r=await this.fetch(url.href,{headers:{authorization:`Bearer ${token}`},signal:AbortSignal.timeout(30000)});
+  if(!r.ok)throw await googleApiError(r,'YouTube watch-time lookup failed');
+  const data=await r.json(),col=name=>(data.columnHeaders||[]).findIndex(h=>h.name===name),out={};
+  const [iv,iviews,isec,ipct]=['video','views','averageViewDuration','averageViewPercentage'].map(col);if(iv<0||ipct<0)return out;
+  for(const row of data.rows||[]){const percent=Number(row[ipct]);if(!Number.isFinite(percent))continue;out[row[iv]]={percent,seconds:Number(row[isec])||0,views:Number(row[iviews])||0};}
+  return out;
+ }
+ /**
+  * Upload an SRT file as the video's closed-caption track (the CC button). Costs 400 quota units of the default 10,000 a day,
+  * so it is opt-in (YOUTUBE_CAPTIONS=1), and needs the youtube.force-ssl permission, which is only asked for when it is on.
+  */
+ async uploadCaptions(videoId,file,{language,name='Captions'}={}){
+  if(!/^[A-Za-z0-9_-]{11}$/.test(videoId||''))throw new Error('Invalid video ID');
+  if(!/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(language||''))throw new Error('Caption language is unknown. Set YOUTUBE_CAPTION_LANGUAGE in .env (for example en).');
+  if(!this.hasScope('youtube.force-ssl'))throw new Error('Reconnect YouTube (Automation → Disconnect, then Connect) to allow caption uploads.');
+  const srt=fs.readFileSync(file);if(!srt.length)throw new Error('The caption file is empty');
+  const boundary=`openclip-${crypto.randomBytes(12).toString('hex')}`,meta=JSON.stringify({snippet:{videoId,language,name,isDraft:false}});
+  const body=Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${boundary}\r\nContent-Type: application/octet-stream\r\n\r\n`),srt,Buffer.from(`\r\n--${boundary}--\r\n`)]);
+  const token=await this.accessToken();
+  const r=await this.fetch('https://www.googleapis.com/upload/youtube/v3/captions?part=snippet&uploadType=multipart',{method:'POST',signal:AbortSignal.timeout(60000),headers:{Authorization:`Bearer ${token}`,'Content-Type':`multipart/related; boundary=${boundary}`,'Content-Length':String(body.length)},body});
+  if(!r.ok)throw await googleApiError(r,'YouTube refused the captions');
+  return (await r.json()).id||true;
+ }
  async upload({file,sessionFile,metadata,settings,signal,onProgress}){
   if(this.active.has(sessionFile))throw new Error('This upload is already running');this.active.add(sessionFile);
   try{return await this.performUpload({file,sessionFile,metadata,settings,signal,onProgress});}finally{this.active.delete(sessionFile);}

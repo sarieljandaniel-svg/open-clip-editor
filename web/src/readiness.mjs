@@ -23,13 +23,13 @@ export function readiness(clip,job,exportInfo){
  const spoken=(clip.words||[]).filter(w=>w.end>clip.start&&w.start<clip.end&&!cuts.some(c=>w.start>=c.start-.01&&w.end<=c.end+.01)).sort((a,b)=>a.start-b.start);
  const raw=!!s.rawClip;
  // 1. Somebody talks right away (a cold open starts on the payoff, so it counts). Raw clips are cut as they happened.
- if(raw){}
+ if(raw){/* raw clips skip this check */}
  else if(s.coldOpen)add('speech','Opens on the payoff (cold open)','pass');
  else if(!spoken.length)add('speech','Speech in the first 2 seconds','warn','Open the editor to check the first words');
  else{const first=Math.max(0,outputTime(clip,spoken[0].start));add('speech',first<=2?'Speech in the first 2 seconds':`First words at ${first.toFixed(1)} s`,first<=2?'pass':'fail','Trim the start or cut the silence at the beginning');}
  // 2. Short on-screen hook that names who it is about.
  const hook=String(s.hookText||clip.hook||'').trim(),host=job?.host;
- if(raw){}
+ if(raw){/* raw clips skip this check */}
  else if(s.hookEnabled===false||!hook)add('hook','On-screen title','warn','Turn on the on-video title so viewers know what they are watching');
  else if(words(hook).length>9)add('hook',`Hook is ${words(hook).length} words`,'warn','Keep the on-screen hook to 9 words or fewer');
  else if(host&&![host.name,host.short].filter(Boolean).some(n=>nameRe(n).test(hook)))add('hook',`Hook doesn't name ${host.short||host.name}`,'warn',`Say who did it, like “${host.short||host.name} …”`);

@@ -1,7 +1,8 @@
+import {NO_FFMPEG} from './tools.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {randomUUID} from 'node:crypto';import {execFileSync} from 'node:child_process';
 import {CACHE} from '../server/config.mjs';
 
-test('posts and finished clips have a preview picture',async t=>{
+test('posts and finished clips have a preview picture',{skip:NO_FFMPEG},async t=>{
  process.env.POSTING_AUTO='0';
  const {createApp}=await import('../server/app.mjs');const {JobStore}=await import('../server/jobs.mjs');const {YouTubeClient}=await import('../server/youtube.mjs');
  const store=new JobStore(path.join(CACHE,'api-previews-'+randomUUID()));t.after(()=>fs.rmSync(store.root,{recursive:true,force:true}));

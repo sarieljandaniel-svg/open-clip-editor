@@ -1,9 +1,15 @@
 """Facecam finder pieces on synthetic data (no model or video needed). Run: python -m unittest workers.test_facecam"""
-import unittest,numpy as np,cv2
-from workers import facecam as F
+import unittest,numpy as np
+try:
+    import cv2
+    from workers import facecam as F
+except ImportError:  # OpenCV is optional: `npm run setup:faces` installs it
+    cv2=F=None
+NO_CV2=unittest.skipIf(F is None,"OpenCV (cv2) not installed; run npm run setup:faces")
 
 def face(x,y,w=.05,h=.09,s=.9):return [x,y,w,h,s]
 
+@NO_CV2
 class SteadyFace(unittest.TestCase):
     def test_streamer_cam_beats_moving_and_rare_faces(self):
         frames=[[face(.07,.10),face(.2+.04*k,.5)] for k in range(16)]  # steady cam face + a game face that moves
@@ -17,6 +23,7 @@ class SteadyFace(unittest.TestCase):
         self.assertEqual(F.steady_face([[face(.1*k,.3)] for k in range(8)],8)[0],None)
         self.assertEqual(F.steady_face([[face(.1,.1)]]+[[] for _ in range(15)],16)[0],None)
 
+@NO_CV2
 class Borders(unittest.TestCase):
     def frames(self,box,n=8,seed=3):
         """A cam (textured room, static) inside a 1px border, over moving noise ('gameplay')."""
@@ -38,6 +45,7 @@ class Borders(unittest.TestCase):
         best=F.choose_box(np,*F.edge_maps(np,cv2,grays,30),[.4,.4,.05,.09])
         self.assertTrue(best is None or best[2]<F.EDGES)
 
+@NO_CV2
 class Estimate(unittest.TestCase):
     def test_box_from_face_size_snaps_to_the_frame_edge(self):
         x,y,w,h=F.estimate_box([.03,.6,.1,.18])

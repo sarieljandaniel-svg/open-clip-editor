@@ -32,7 +32,7 @@ export function publicationMetadata(clip,job={},rules={},{templates=EDIT_TEMPLAT
 // Per-template YouTube packaging (presets/edits.json → `metadata`): case, trailing emoji, length, hashtags and the
 // description layout. Only YouTube titles get emoji; on-screen hooks never do (the renderer's fonts are monochrome).
 const EMOJI_SRC='\\p{Extended_Pictographic}(?:\\uFE0F|[\\u{1F3FB}-\\u{1F3FF}])*(?:\\u200D\\p{Extended_Pictographic}(?:\\uFE0F|[\\u{1F3FB}-\\u{1F3FF}])*)*',EMOJI=new RegExp(EMOJI_SRC,'gu'),ONE_EMOJI=new RegExp(`^(?:${EMOJI_SRC})$`,'u');
-export const stripEmoji=s=>!/[\p{Extended_Pictographic}‍️]/u.test(String(s||''))?String(s||''):String(s).replace(EMOJI,' ').replace(/[️‍]/gu,'').replace(/\s+([!?.,…])/g,'$1').replace(/\s+/g,' ').trim();
+export const stripEmoji=s=>!/\p{Extended_Pictographic}|\u200D|\uFE0F/u.test(String(s||''))?String(s||''):String(s).replace(EMOJI,' ').replace(/[\uFE0F\u200D]/gu,'').replace(/\s+([!?.,…])/g,'$1').replace(/\s+/g,' ').trim();
 const CASES=['title','upper','sentence'],clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
 /** Validated template metadata, or null when the template has none. */
 export function normalizeTemplateMeta(m){

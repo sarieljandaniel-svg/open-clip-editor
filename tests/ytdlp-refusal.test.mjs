@@ -1,3 +1,4 @@
+import {NO_PYTHON} from './tools.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';
 import {refusalKind,errorDetail,explainRefusal,updateDownloader,resetDownloaderUpdate} from '../server/ytdlp.mjs';
 import {inspectSource} from '../server/remote.mjs';import {run} from '../server/process.mjs';
@@ -59,7 +60,7 @@ test('the downloader update runs at most once every 6 hours, one at a time',asyn
  resetDownloaderUpdate();
 });
 
-test('Python output is read as UTF-8 (no mangled apostrophes on Windows)',async()=>{
+test('Python output is read as UTF-8 (no mangled apostrophes on Windows)',{skip:NO_PYTHON},async()=>{
  const {PYTHON}=await import('../server/config.mjs');
  const r=await run(PYTHON,['-c','import sys;sys.stderr.write("you\\u2019re not a bot\\n");print("caf\\u00e9 \\u2014 ok")'],{timeout:30000});
  assert.equal(r.stdout.trim(),'café — ok');assert.equal(r.stderr.trim(),'you’re not a bot');

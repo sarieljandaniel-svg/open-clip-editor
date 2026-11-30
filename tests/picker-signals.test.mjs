@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {pickClips,gameSignal} from '../server/selection.mjs';import {judgeMoments,judgeShape} from '../server/meme-judge.mjs';
-import {buildClipEdl} from '../server/edl.mjs';import {validateOptions} from '../server/options.mjs';import {applyTemplate} from '../server/templates.mjs';
+import {validateOptions} from '../server/options.mjs';import {applyTemplate} from '../server/templates.mjs';
 
 // 20 minutes of flat chatter; a quiet stretch around 610 s where the game explodes and nobody says anything.
 function stream(duration=1200){const words=[];let t=0;const say=text=>{for(const w of text.split(' ')){words.push({text:w,start:+t.toFixed(2),end:+(t+.28).toFixed(2)});t+=.34;}t+=.05;};
@@ -37,7 +37,7 @@ test('Twitch chat: PRIVMSG text is read, a chat spike becomes a moment about 6 s
  const tr=stream(),options=validateOptions({count:3}),picks=pickClips(tr,options,{chat:msgs});const hit=picks.find(c=>c.start<=900&&c.end>=902);
  assert.ok(hit,'the chat spike is picked');assert.match(hit.reasons[0],/chat went wild/);
  // A fake socket: the recorder logs in anonymously, joins the channel, answers PING and writes time and text only.
- const fs=await import('node:fs'),os=await import('node:os'),path=await import('node:path');const dir=fs.mkdtempSync(path.join(process.cwd(),'.cache','tmp','chat-'));const sent=[];
+ const fs=await import('node:fs'),path=await import('node:path');const dir=fs.mkdtempSync(path.join(process.cwd(),'.cache','tmp','chat-'));const sent=[];
  class WS{constructor(url){this.url=url;WS.last=this;setTimeout(()=>this.onopen(),0);}send(x){sent.push(x);}close(){}}
  const rec=recordChat({channel:'Jynxzi',id:'123',startedAt:1000,file:path.join(dir,'twitch-123.jsonl'),WS,now:()=>1100e3});await new Promise(r=>setTimeout(r,5));
  WS.last.onmessage({data:'PING :tmi.twitch.tv\r\n@x=1 :fan!fan@fan.tmi.twitch.tv PRIVMSG #jynxzi :no way\r\n'});rec.stop();

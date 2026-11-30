@@ -1,3 +1,4 @@
+import {NO_FFMPEG} from './tools.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import express from 'express';
 import {registerPublishRoutes} from '../server/publish-routes.mjs';import {PostingQueue} from '../server/posting.mjs';import {CACHE} from '../server/config.mjs';import {run} from '../server/process.mjs';
 
@@ -24,7 +25,7 @@ test('a fresh hook and title options for one clip, without saving; clear errors 
  const none=await serve(t,{store,posting:{},env:{}});const r2=await none('/api/jobs/job/clips/c1/hook/ai',{method:'POST'});assert.equal(r2.status,400);assert.match(r2.body.error,/Gemini or Groq/);
 });
 
-test('main-video posts get a rendered 1280x720 thumbnail; Shorts and locked posts are refused',async t=>{
+test('main-video posts get a rendered 1280x720 thumbnail; Shorts and locked posts are refused',{skip:NO_FFMPEG},async t=>{
  const root=fs.mkdtempSync(path.join(CACHE,'tmp/publish-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const video=path.join(root,'wide.mp4'),tall=path.join(root,'tall.mp4');
  await run('ffmpeg',['-v','error','-y','-f','lavfi','-i','testsrc2=size=640x360:rate=30:duration=2','-pix_fmt','yuv420p',video]);await run('ffmpeg',['-v','error','-y','-f','lavfi','-i','testsrc2=size=360x640:rate=30:duration=2','-pix_fmt','yuv420p',tall]);

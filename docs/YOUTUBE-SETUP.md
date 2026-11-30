@@ -57,7 +57,14 @@ Your new project has to be allowed to talk to YouTube.
 1. Open **[YouTube Data API v3](https://console.cloud.google.com/apis/library/youtube.googleapis.com)**.
 2. At the top of the page, check that **your project** is selected, for example `personal-mode-app`. If it isn't, click the project name and pick it.
 3. Click **Enable**. If the button says **Manage**, the API is already on.
-4. Wait about a minute before connecting.
+4. Optional, so OpenClip learns from **how long people watch** your Shorts (not just views): open **[YouTube Analytics API](https://console.cloud.google.com/apis/library/youtubeanalytics.googleapis.com)** in the same project and click **Enable** too. Without it everything else works; picks just learn from views only.
+5. Wait about a minute before connecting.
+
+> Connected before watch time was added? In **Automation**, click **Disconnect**, then **Connect YouTube** again so Google asks for the new permission.
+
+### Optional: caption tracks on YouTube
+
+Every clip already has captions burned into the picture. To also upload them as a YouTube caption track (the **CC** button), add `YOUTUBE_CAPTIONS=1` to `.env`, then Disconnect and Connect again: Google asks for one more permission, to manage your videos, because YouTube only allows caption uploads with it. Each caption track costs 400 of the 10,000 YouTube API units a project gets per day, so leave it off if you post a lot. Tracks are tagged with the language Whisper heard; if you translated a clip's captions, set `YOUTUBE_CAPTION_LANGUAGE` (for example `es`).
 
 ## Step 4. Give the JSON file to OpenClip
 

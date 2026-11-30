@@ -1,3 +1,4 @@
+import {NO_FFMPEG} from './tools.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';
 import {CACHE} from '../server/config.mjs';import {run} from '../server/process.mjs';
 import {parseSourceUrl,jobSource,isRemote} from '../server/sources.mjs';
@@ -90,7 +91,7 @@ test('sections: a low-quality section (YouTube listed only 144p for a moment) is
  const list=JSON.parse(fs.readFileSync(path.join(folder,'hires','sections.json'),'utf8'));list.push({file:'s-2000-2050.mp4',requested:[2000,2050],start:2000,end:2050,width:256,height:144,framesChecked:true});fs.writeFileSync(path.join(folder,'hires','sections.json'),JSON.stringify(list));
  const fresh=await ensureSection(job,folder,2010,2040,{runCommand,align,probeFile:async f=>({...(await probeFile(f)),width:1920,height:1080})});assert.equal(downloads,5);assert.equal(fresh.height,1080);
 });
-test('sections: a cached section whose picture is hidden by a bad edit list is repaired into a new file once',async()=>{
+test('sections: a cached section whose picture is hidden by a bad edit list is repaired into a new file once',{skip:NO_FFMPEG},async()=>{
  const folder=tmp('sections-fix');fs.mkdirSync(path.join(folder,'hires'),{recursive:true});const job=sectionJob(folder);
  const name='s-92-138.mp4',src=path.join(folder,'hires',name);
  await run('ffmpeg',['-v','error','-y','-f','lavfi','-i','testsrc=size=64x36:rate=10:duration=2','-f','lavfi','-i','sine=duration=2','-c:v','libx264','-c:a','aac','-shortest',src]);

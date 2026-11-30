@@ -16,7 +16,7 @@ export function decodeEnv(bytes){
  if(bytes[0]===0xfe&&bytes[1]===0xff){const b=Buffer.from(bytes.subarray(2));b.swap16();return {text:b.toString('utf16le'),encoding:'utf-16'};}
  // UTF-16 without a byte-order mark: every other byte is zero.
  if(bytes.length>3&&bytes[1]===0&&bytes[3]===0)return {text:bytes.toString('utf16le'),encoding:'utf-16'};
- const text=bytes.toString('utf8');return {text:text.replace(/^﻿/,''),encoding:'utf-8'};
+ const text=bytes.toString('utf8');return {text:text.replace(/^\uFEFF/,''),encoding:'utf-8'};
 }
 
 /** Problems people hit with .env, as plain sentences (no values). */

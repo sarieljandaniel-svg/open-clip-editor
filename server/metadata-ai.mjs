@@ -73,11 +73,11 @@ export function metadataProviders(env=process.env){
 export const metadataProvider=env=>metadataProviders(env)[0]||null;
 const busy=message=>Object.assign(new Error(message),{busy:true});
 
-async function askOpenProvider(id,{schema,system,user,env,fetchImpl,retryDelays,timeout,model}){
+async function askOpenProvider(id,{schema,system,user,images,env,fetchImpl,retryDelays,timeout,model}){
  const p=OPEN_PROVIDERS[id],shape=JSON.stringify(z.toJSONSchema(schema));let response,temperature=.8,jsonRetry=false;model||=p.model(env);
  for(let attempt=0;;attempt++){
   const url=typeof p.url==='function'?p.url(env):p.url,key=env[p.key];
-  try{response=await fetchImpl(url,{method:'POST',signal:AbortSignal.timeout(timeout),headers:{...(key?{Authorization:`Bearer ${key}`}:{}),'Content-Type':'application/json'},body:JSON.stringify({model,temperature,response_format:{type:'json_object'},messages:[{role:'system',content:`${system}\n\nReply with ONLY a JSON object matching this schema:\n${shape}`},{role:'user',content:user}]})});}
+  try{response=await fetchImpl(url,{method:'POST',signal:AbortSignal.timeout(timeout),headers:{...(key?{Authorization:`Bearer ${key}`}:{}),'Content-Type':'application/json'},body:JSON.stringify({model,temperature,response_format:{type:'json_object'},messages:[{role:'system',content:`${system}\n\nReply with ONLY a JSON object matching this schema:\n${shape}`},{role:'user',content:images?.length?[{type:'text',text:user},...images.map(b=>({type:'image_url',image_url:{url:`data:image/jpeg;base64,${b}`}}))]:user}]})});}
   catch{throw busy(p.offline?.(env)||`Could not reach ${p.label}. Check your internet connection.`);}
   // Free tiers: wait out a short rate-limit hint once; retry overloaded (5xx) replies with backoff.
   const hint=response.status!==429?0:Number(response.headers?.get?.('retry-after'))||Number((typeof response.clone==='function'?await response.clone().text().catch(()=>''):'').match(/try again in ([\d.]+)s/i)?.[1])||0;
@@ -111,8 +111,12 @@ export async function askAI({schema,system,user,maxTokens=16000,timeout=90000},{
  }
  if(skip&&!lastError&&!providers.includes('claude'))throw new Error('Every AI provider is busy right now.');
  if(!providers.includes('claude'))throw lastError;
+ return askClaude({schema,system,content:user,maxTokens,what:'metadata',declined:'Claude declined to write metadata for this clip. Write the title and description yourself.'},client);
+}
+/** One Claude request (structured output); `content` is the user turn, a string or content blocks such as images. */
+async function askClaude({schema,system,content,maxTokens,what='an answer',declined='Claude declined this request.'},client){
  client??=new Anthropic();let response;
- try{response=await client.beta.messages.parse({model:MODEL,max_tokens:maxTokens,betas:['server-side-fallback-2026-07-01'],fallbacks:'default',output_config:{effort:'medium',format:zodOutputFormat(schema)},system,messages:[{role:'user',content:user}]});}
+ try{response=await client.beta.messages.parse({model:MODEL,max_tokens:maxTokens,betas:['server-side-fallback-2026-07-01'],fallbacks:'default',output_config:{effort:'medium',format:zodOutputFormat(schema)},system,messages:[{role:'user',content}]});}
  catch(error){
   if(error instanceof Anthropic.AuthenticationError)throw new Error('Claude rejected the API key. Check ANTHROPIC_API_KEY in your .env file.');
   if(error instanceof Anthropic.RateLimitError)throw new Error('Claude is rate limiting requests right now. Try again in a minute.');
@@ -120,10 +124,33 @@ export async function askAI({schema,system,user,maxTokens=16000,timeout=90000},{
   if(error instanceof Anthropic.APIError)throw new Error(`Claude request failed (${error.status}): ${error.message}`);
   throw error;
  }
- if(response.stop_reason==='refusal')throw new Error('Claude declined to write metadata for this clip. Write the title and description yourself.');
- if(!response.parsed_output)throw new Error('Claude returned metadata in an unexpected shape. Try again.');
+ if(response.stop_reason==='refusal')throw new Error(declined);
+ if(!response.parsed_output)throw new Error(`Claude returned ${what} in an unexpected shape. Try again.`);
  return {data:response.parsed_output,model:response.model,provider:'claude'};
 }
+
+/**
+ * Providers that can look at pictures, in the order tried: Gemini (its models read images), Ollama only when
+ * OLLAMA_VISION_MODEL names a vision model you pulled (e.g. qwen2.5vl), then Claude. Groq's default model is text-only.
+ * METADATA_AI moves the chosen provider to the front when it can see.
+ */
+export function visionProviders(env=process.env){
+ const out=[...(providerReady(OPEN_PROVIDERS.gemini,env)?['gemini']:[]),...(env.OLLAMA_VISION_MODEL?['ollama']:[]),...(hasClaude(env)?['claude']:[])];
+ const pick=String(env.METADATA_AI||'').toLowerCase();return out.includes(pick)?[pick,...out.filter(p=>p!==pick)]:out;
+}
+/** One structured request with JPEG images (base64 strings), through the providers that can see; busy ones hand over. */
+export async function askVision({schema,system,user,images,maxTokens=4000,timeout=120000},{client,env=process.env,fetchImpl=fetch}={}){
+ const providers=client?['claude']:visionProviders(env);
+ if(!providers.length)throw new Error('No AI that can see images is set up. Add a free GEMINI_API_KEY to .env.');
+ let lastError;
+ for(const provider of providers.filter(p=>p!=='claude')){
+  const models=provider==='ollama'?[env.OLLAMA_VISION_MODEL]:modelsOf(OPEN_PROVIDERS[provider],env);
+  for(const model of models){try{return await askOpenProvider(provider,{schema,system,user,images,env,fetchImpl,retryDelays:[1000],timeout,model});}catch(error){if(!error.busy)throw error;lastError=error;}}
+ }
+ if(!providers.includes('claude'))throw lastError;
+ return askClaude({schema,system,maxTokens,content:[...images.map(data=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data}})),{type:'text',text:user}]},client);
+}
+
 
 export async function writeMetadataAI(input,options={}){
  const {data,model}=await askAI({schema:Draft,system:SYSTEM,user:metadataPrompt(input)},options);

@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import os from 'node:os';import path from 'node:path';
-import {parseChatLine,loadYouTubeChat,fetchYouTubeChat,youtubeChatFile} from '../server/youtube-chat.mjs';import {jobChat,chatSignal} from '../server/twitch-chat.mjs';
+import {parseChatLine,fetchYouTubeChat} from '../server/youtube-chat.mjs';import {jobChat,chatSignal} from '../server/twitch-chat.mjs';
 
 const action=(ms,item)=>JSON.stringify({replayChatItemAction:{videoOffsetTimeMsec:String(ms),actions:[{addChatItemAction:{item}}]}});
 test('youtube chat: replay lines become {t, m}; emoji keep their shortcut; Super Chats count as hype',()=>{
